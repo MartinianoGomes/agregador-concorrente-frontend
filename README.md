@@ -1,75 +1,31 @@
-# React + TypeScript + Vite
+# Abastece Norte
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Comparador de combustíveis da Região Norte em React, TypeScript e Vite. A interface simula quatro serviços independentes, preços promocionais e pedidos concorrentes. Todos os dados são fictícios. Não há chamadas à API, pagamentos ou reservas reais.
 
-Currently, two official plugins are available:
+## Executar localmente
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Use Node.js 24 e npm. Na raiz do repositório, execute
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+npm ci
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Abra o endereço indicado pelo Vite, normalmente http://localhost:5173/. Use a página inicial para acessar as três telas.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Testar o simulador
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+1. Em **Ofertas**, escolha cidade, combustível e estratégia. Compare o tempo concorrente (maior duração) com o sequencial (soma das durações).
+2. Em **Simulador**, desligue um serviço ou ajuste o atraso acima de 1.000 ms. Clique em **Consultar preços**. A primeira falha gera uma nova tentativa. Se ambas falharem, o circuito passa de CLOSED a OPEN e as consultas seguintes ignoram esse serviço por cinco segundos. Confira o registro e os resultados parciais em **Ofertas**.
+3. Restaure as configurações e aguarde HALF-OPEN. Consulte novamente para testar a recuperação. Uma resposta válida fecha o circuito.
+4. Em **Comprar**, simule outro cliente levando todo o saldo. Confira o próximo posto com litros suficientes e confirme a nova oferta. Em **Pedidos**, confira a ordem de chegada e os saldos. Pedidos sem saldo suficiente são recusados integralmente.
 
-```
+O estoque é separado por posto, cidade e combustível. Recarregar a página reinicia a simulação, inclusive o histórico. A fila é local à aba e não sincroniza compradores reais.
+
+## Verificação e distribuição
+
+- `npm run lint` verifica o código com ESLint.
+- `npm run build` valida os tipos e gera a aplicação em `dist/`.
+- `npm run preview` serve o build localmente.
+
+O GitHub Actions executa lint e build a cada push e pull request. O código das telas fica em `src/App.tsx` e `src/Purchase.tsx`. As regras de consulta e os dados simulados ficam em `src/model.ts`.
