@@ -1,9 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App.tsx'
+import Preview from './App.tsx'
+import Online from './Online'
+const offline = new URLSearchParams(location.search).has('demo')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {offline ? <Preview /> : <Online />}
   </StrictMode>,
 )
