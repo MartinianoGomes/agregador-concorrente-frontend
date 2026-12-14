@@ -7,12 +7,7 @@ import {
   SlidersHorizontal,
   ReceiptText,
   Timer,
-  ArrowRight,
   FlaskConical,
-  Waves,
-  Sun,
-  Bird,
-  Leaf,
   CalendarDays,
   Route,
 } from 'lucide-react'
@@ -23,16 +18,19 @@ import {
   defaults,
   request,
   initialResults,
+  previewBatch,
   price,
   money,
   initialStock,
   capacity,
+  discount,
   limit,
 } from './model'
 import Purchase from './Purchase'
+import { OfferCard } from './OfferCard'
+import { LoadTest } from './LoadTest'
 import './style.css'
 
-const logos = [Sun, Waves, Bird, Leaf]
 const tabs = ['Ofertas', 'Simulador', 'Pedidos']
 const icons = [Fuel, SlidersHorizontal, ReceiptText]
 const addresses = [
@@ -58,17 +56,21 @@ export default function App() {
   const [selected, select] = useState(-1)
   const key = city + '-' + fuel
   const stock = inventory[key] ?? initialStock
-  const prices = stations.map((_, i) => price(i, city, fuel))
+  const regular = stations.map((_, i) => price(i, city, fuel))
+  const prices = regular.map(
+    (value, i) => value - (stock[i] > 0 ? discount[i] : 0),
+  )
   const location = cities[city] + ' · ' + fuels[fuel]
   const all = stations.map((_, i) => i)
   const available = all
     .filter((i) => !results[i].error)
     .sort((a, b) => prices[a] - prices[b])
-  const cheapest = available.find((i) => stock[i])
+  const promotions = available.filter((i) => stock[i] > 0)
   const times = results.map((r) => r.ms)
   const total = times.reduce((a, b) => a + b)
   const parallel = Math.max(...times)
-  const busy = pending.length > 0
+  const [testing, setTesting] = useState(false)
+  const busy = pending.length > 0 || testing
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 500)
     return () => clearInterval(timer)
@@ -165,6 +167,7 @@ export default function App() {
               return (
                 <button
                   key={tab}
+                  disabled={busy}
                   aria-pressed={page === i}
                   onClick={() => go(i)}
                 >
@@ -245,8 +248,10 @@ export default function App() {
                 </span>
               </div>
               <p className="date">
-                <CalendarDays /> Coleta simulada em 14/12/2026 · Menor preço
-                primeiro
+                <CalendarDays /> Coleta simulada em 14/12/2026 ·{' '}
+                {promotions.length === 1
+                  ? '1 promoção ativa'
+                  : promotions.length + ' promoções ativas'}
               </p>
               {!busy && available.length < 4 && (
                 <div className="warning">
@@ -261,57 +266,27 @@ export default function App() {
                   . <button onClick={() => go(1)}>Ver serviços</button>
                 </div>
               )}
-              {!busy && available.length > 0 && cheapest === undefined && (
+              {!busy && available.length > 0 && promotions.length === 0 && (
                 <div className="warning">
-                  Todas as promoções disponíveis se esgotaram. Consulte outro
-                  combustível ou cidade.
+                  Nenhuma promoção ativa nos postos consultados. Veja os preços
+                  normais abaixo.
                 </div>
               )}
-              {available.map((i) => {
-                const Logo = logos[i]
-                return (
-                  <article
-                    className={'offer ' + (i === cheapest ? 'best' : '')}
-                    key={i}
-                  >
-                    <i className={'logo color' + i}>
-                      <Logo />
-                    </i>
-                    <div>
-                      <h3>
-                        {stations[i]}{' '}
-                        {i === cheapest && <small>Menor preço</small>}
-                      </h3>
-                      <p>{addresses[i]}</p>
-                      <div className={'stock ' + (stock[i] < 20 ? 'low' : '')}>
-                        <progress max={capacity[i]} value={stock[i]} />
-                        {stock[i]
-                          ? stock[i] + ' de ' + capacity[i] + ' L disponíveis'
-                          : 'Promoção esgotada'}
-                      </div>
-                    </div>
-                    <div className="price">
-                      <del>{money(prices[i] + 30)}</del>
-                      <strong>
-                        {money(prices[i])}
-                        <sub>/L</sub>
-                      </strong>
-                    </div>
-                    <button
-                      disabled={!stock[i] || busy}
-                      onClick={() => select(i)}
-                    >
-                      {stock[i] ? (
-                        <>
-                          Comprar <ArrowRight />
-                        </>
-                      ) : (
-                        'Esgotada'
-                      )}
-                    </button>
-                  </article>
-                )
-              })}
+              {available.map((i) => (
+                <OfferCard
+                  key={i}
+                  id={'ABCD'[i]}
+                  name={stations[i]}
+                  details={addresses[i]}
+                  normal={regular[i]}
+                  current={prices[i]}
+                  stock={stock[i]}
+                  capacity={capacity[i]}
+                  busy={busy}
+                  onReserve={() => select(i)}
+                  action="Comprar"
+                />
+              ))}
             </section>
             {monitor}
           </div>
@@ -319,6 +294,29 @@ export default function App() {
         {page === 1 && (
           <div className="layout">
             <section>
+              <LoadTest
+                offline
+                busy={busy}
+                onBusy={setTesting}
+                label={[
+                  cities[draft[0]],
+                  fuels[draft[1]],
+                  modes[draft[2]],
+                ].join(' · ')}
+                probe={previewBatch(results, config, !!draft[2])}
+                onResult={(last) => {
+                  if (!last) return
+                  update(last)
+                  apply(draft)
+                  setLogs((old) =>
+                    [
+                      new Date().toLocaleTimeString('pt-BR') +
+                        ' · Teste de carga finalizado',
+                      ...old,
+                    ].slice(0, 60),
+                  )
+                }}
+              />
               <article>
                 <h2>Falhas e atrasos</h2>
                 <p>
@@ -407,9 +405,10 @@ export default function App() {
       {selected >= 0 && (
         <Purchase
           index={selected}
-          prices={prices}
+          prices={regular.map((value, i) => value - discount[i])}
+          regular={regular}
           stock={stock}
-          options={available}
+          options={promotions}
           location={location}
           close={() => select(-1)}
           select={select}

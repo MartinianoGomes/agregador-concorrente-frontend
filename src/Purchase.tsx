@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { X, Users, CircleCheck } from 'lucide-react'
 import { stations, money, wait } from './model'
+import { OrderPrice } from './OfferCard'
+import { participants } from './load'
 
 type Props = {
   index: number
   stock: number[]
   prices: number[]
+  regular: number[]
   options: number[]
   location: string
   close: () => void
@@ -17,6 +20,7 @@ export default function Purchase({
   index: i,
   stock,
   prices,
+  regular,
   options,
   location,
   close,
@@ -39,9 +43,18 @@ export default function Purchase({
     let left = stock[i]
     let approved = false
     const lines: string[] = []
-    const queue = race === 0 ? [0] : race === 1 ? [8, 0, 12] : [left, 0]
+    const queue =
+      race === 0
+        ? [0]
+        : race === 1
+          ? [8, 0, 12]
+          : race === 2
+            ? [left, 0]
+            : Array.from({ length: race }, (_, i) =>
+                i === Math.floor(race / 2) ? 0 : liters,
+              )
     for (const [n, amount] of queue.entries()) {
-      await wait(650)
+      await wait(Math.min(650, 1800 / queue.length))
       const qty = amount || liters
       const ok = left >= qty
       if (!amount) approved = ok
@@ -83,7 +96,14 @@ export default function Purchase({
       <p>
         {location} · {money(prices[i])}/L
       </p>
-      <b>{stock[i]} L disponíveis na promoção</b>
+      {stock[i] ? (
+        <b>{stock[i]} L disponíveis na promoção</b>
+      ) : (
+        <p className="closed-note">
+          Promoção concluída. O preço voltou de {money(prices[i])}/L para{' '}
+          {money(regular[i])}/L.
+        </p>
+      )}
       {state === 'ready' && (
         <form
           onSubmit={(e) => {
@@ -102,15 +122,27 @@ export default function Purchase({
               onChange={(e) => setLiters(+e.target.value)}
             />
           </label>
+          <OrderPrice normal={regular[i]} current={prices[i]} liters={liters} />
           <label>
             Pedidos simultâneos
             <select value={race} onChange={(e) => setRace(+e.target.value)}>
               <option value={1}>8 L antes de você e 12 L depois</option>
               <option value={2}>Outro cliente leva todo o saldo antes</option>
               <option value={0}>Somente meu pedido</option>
+              {participants
+                .filter((n) => n >= 3)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    {n} pessoas · {liters || 0} L por pedido
+                  </option>
+                ))}
             </select>
           </label>
           <p>
+            {race >= 3 &&
+              'Você ocupa a posição ' +
+                (Math.floor(race / 2) + 1) +
+                ' da fila simulada. '}
             Por ordem de chegada. Se faltar combustível, o pedido inteiro será
             recusado. Nenhuma cobrança real.
           </p>
@@ -125,18 +157,21 @@ export default function Purchase({
             <Users /> Processando fila…
           </h3>
         )}
-        {events.map((line) => (
-          <p className="event" key={line}>
-            {line}
-          </p>
-        ))}
+        <div className="queue-events">
+          {events.map((line) => (
+            <p className="event" key={line}>
+              {line}
+            </p>
+          ))}
+        </div>
         {state === 'success' && (
           <>
             <h3>
               <CircleCheck /> Compra simulada confirmada
             </h3>
             <p>
-              {liters} L reservados por {money(liters * prices[i])}.
+              {liters} L reservados por {money(liters * prices[i])}. Economia de{' '}
+              {money(liters * (regular[i] - prices[i]))}.
             </p>
             <button className="primary" onClick={close}>
               Concluir

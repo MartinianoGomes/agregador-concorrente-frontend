@@ -107,7 +107,11 @@ button {
   font-weight: 600;
   padding: 11px 16px;
   border-radius: 10px;
-  transition: 0.18s;
+  transition:
+    background-color 0.18s,
+    transform 0.18s,
+    color 0.18s,
+    border-color 0.18s;
 }
 button:hover:not(:disabled) {
   background: #e6f7f3;
@@ -208,8 +212,7 @@ select {
   font-weight: 400;
   cursor: pointer;
 }
-.primary,
-.best button {
+.primary {
   background: var(--green);
   color: white;
   border-color: var(--green);
@@ -218,8 +221,7 @@ select {
   height: 46px;
   padding-inline: 23px;
 }
-.primary:hover:not(:disabled),
-.best button:hover:not(:disabled) {
+.primary:hover:not(:disabled) {
   background: #005f54;
 }
 .layout {
@@ -247,16 +249,104 @@ article {
 }
 .offer {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto 130px;
   align-items: center;
   gap: 20px;
   padding: 21px;
 }
-.best {
-  border-color: #49b19c;
-  box-shadow: 0 4px 12px #006f6010;
+.offer.on-sale {
+  border-color: #a3d8cd;
 }
+.offer .primary {
+  padding-inline: 14px;
+}
+.saving,
+.closed-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.saving svg,
+.closed-note svg {
+  height: 15px;
+  width: 15px;
+}
+.closed-note,
+.only-info,
+.price span {
+  color: #536b6d;
+  letter-spacing: normal;
+}
+.only-info {
+  font-size: 13px;
+  text-align: center;
+}
+.completed .logo {
+  color: #546d70;
+  background: #f0f4f4;
+}
+.price span {
+  font-size: 13px;
+  font-weight: 400;
+}
+.price strong,
+.price del,
+.order-price {
+  font-variant-numeric: tabular-nums;
+}
+.alternative {
+  margin-bottom: 14px;
+}
+.event small {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+main a {
+  color: var(--green);
+}
+.order label {
+  margin-top: 14px;
+}
+.order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.order-actions button:first-child {
+  background: var(--green);
+  color: white;
+}
+.order-price {
+  background: #eff9f6;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin: 14px 0;
+}
+.order-price .spread {
+  flex-wrap: wrap;
+}
+.order-price .spread + .spread {
+  margin-top: 6px;
+}
+.order-price b {
+  color: var(--green);
+}
+.order-price del {
+  margin-right: 6px;
+}
+.order-price .spread:first-child b {
+  font-size: 18px;
+}
+.event,
+.offer-info {
+  overflow-wrap: anywhere;
+}
+
 .logo {
+  font-style: normal;
+  font-weight: 700;
   width: 48px;
   height: 48px;
   align-self: start;
@@ -323,7 +413,7 @@ progress::-webkit-progress-value {
   letter-spacing: -0.9px;
   white-space: nowrap;
 }
-.best .price strong {
+.on-sale .price strong {
   color: var(--green);
 }
 del,
@@ -484,9 +574,15 @@ dialog h3 {
     padding: 16px;
     gap: 12px;
   }
-  .offer > div:nth-child(2) {
+  .offer-info {
     grid-column: 1/-1;
     grid-row: 1;
+  }
+  .only-info {
+    text-align: right;
+  }
+  .order-actions button {
+    width: 100%;
   }
   .logo {
     display: none;
@@ -517,4 +613,94 @@ dialog h3 {
 }
 .service label:has(select) {
   min-width: 140px;
+}
+
+.load-test > .spread {
+  flex-wrap: wrap;
+}
+.load-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 14px;
+}
+.load-test .load-description,
+.load-title span,
+.load-row > span {
+  font-size: 13px;
+  color: #526c6d;
+}
+.load-description {
+  margin: 12px 0 0;
+}
+.load-title,
+.load-chart {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 18px;
+}
+.load-metrics {
+  margin: 14px 0 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.load-metrics > div {
+  background: #eef8f5;
+  padding: 12px;
+  color: #456469;
+  font-size: 13px;
+  border-radius: 12px;
+}
+.load-metrics b {
+  display: block;
+  color: #006554;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.load-counts {
+  line-height: 1.8;
+  margin-bottom: 4px;
+}
+.load-progress,
+.load-row {
+  margin-top: 12px;
+}
+.load-test progress {
+  margin: 7px 0 4px;
+}
+.load-chart button {
+  padding: 5px 12px;
+}
+.batch-orders summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+}
+.queue-events {
+  max-height: 32vh;
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .load-controls,
+  .load-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .load-controls button {
+    grid-column: 1/-1;
+  }
+  .load-controls svg {
+    display: none;
+  }
+  .load-chart .spread {
+    flex-wrap: wrap;
+  }
+  .load-metrics b {
+    font-size: 17px;
+  }
+}
+@media (max-width: 400px) {
+  .load-controls {
+    grid-template-columns: 1fr;
+  }
 }

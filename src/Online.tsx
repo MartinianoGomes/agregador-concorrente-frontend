@@ -6,9 +6,11 @@ import {
   Timer,
   SlidersHorizontal,
   ReceiptText,
-  ArrowRight,
 } from 'lucide-react'
 import { cities, fuels, money } from './model'
+import { OfferCard, OrderPrice } from './OfferCard'
+import { LoadTest } from './LoadTest'
+import { participants } from './load'
 import './style.css'
 
 type Station = {
@@ -17,6 +19,8 @@ type Station = {
   endereco: string
   data_coleta: string
   preco: number
+  preco_normal: number
+  promocao_ativa: boolean
   litros_disponiveis: number
   capacidade_litros: number
   status: string
@@ -37,12 +41,16 @@ type Receipt = {
   litros: number
   ordem: number
   total: number
+  preco: number
+  economia: number
   status: string
   litros_disponiveis: number
-  alternativas?: Station[]
   cidade: string
   combustivel: string
 }
+const cents = (value: number) => Math.round(value * 100)
+const reservable = (r: Station) =>
+  r.promocao_ativa && r.litros_disponiveis > 0 && r.preco < r.preco_normal
 const codes = ['gasolina_comum', 'gasolina_aditivada', 'etanol', 'diesel_s10']
 const names = ['A', 'B', 'C', 'D']
 const initial = {
@@ -74,15 +82,24 @@ async function api<T>(
   return res.json()
 }
 function receipt(r: Receipt) {
+  const city =
+    cities.find(
+      (c) => c.localeCompare(r.cidade, 'pt-BR', { sensitivity: 'base' }) === 0,
+    ) ?? r.cidade
   return (
     <p className="event" key={r.pedido_id}>
-      Posto {r.posto} · {r.cidade} · {fuels[codes.indexOf(r.combustivel)]} ·{' '}
+      Posto {r.posto} · {city} · {fuels[codes.indexOf(r.combustivel)]} ·{' '}
       {r.litros} L ·{' '}
-      {r.status === 'reservado'
-        ? 'Reservado por ' + money(r.total * 100)
-        : r.status === 'saldo_insuficiente'
-          ? 'Saldo insuficiente'
-          : 'Sem confirmação'}{' '}
+      {r.status === 'reservado' ? (
+        <>
+          Reservado por {money(cents(r.total))} · {money(cents(r.preco))}/L
+          {r.economia > 0 && <> · Economia de {money(cents(r.economia))}</>}
+        </>
+      ) : r.status === 'saldo_insuficiente' ? (
+        'Saldo insuficiente'
+      ) : (
+        'Sem confirmação'
+      )}{' '}
       {r.ordem && ' · Restam ' + r.litros_disponiveis + ' L'}
       <br />
       <small>Pedido {r.pedido_id}</small>
@@ -93,7 +110,9 @@ function receipt(r: Receipt) {
 export default function Online() {
   const [draft, edit] = useState(initial)
   const [result, set] = useState<Result>()
-  const [busy, wait] = useState(true)
+  const [loading, wait] = useState(true)
+  const [testing, setTesting] = useState(false)
+  const busy = loading || testing
   const [error, warn] = useState('')
   const [tab, go] = useState(0)
   const [times, compare] = useState<Result[]>([])
@@ -106,6 +125,7 @@ export default function Online() {
   )
   const [orders, save] = useState<Receipt[]>([])
   const [liters, qty] = useState(16)
+  const [buyers, setBuyers] = useState(3)
   const [selected, select] = useState('')
   const [notice, notify] = useState('')
   const [alternatives, suggest] = useState<Station[]>([])
@@ -114,7 +134,8 @@ export default function Online() {
   const services = [...list, ...(result?.indisponiveis ?? [])].sort((a, b) =>
     a.posto.localeCompare(b.posto),
   )
-  const chosen = list.find((r) => r.posto === selected)
+  const promotions = list.filter(reservable)
+  const chosen = promotions.find((r) => r.posto === selected)
   const query = result?.consulta ?? draft
   const path = '/api/consultas/combinar'
   useEffect(() => {
@@ -153,8 +174,10 @@ export default function Online() {
     set(await api<Result>(path, draft))
   }
   async function buy(race: boolean) {
+    if (!chosen) return
     const id = crypto.randomUUID()
     const data = { cidade: query.cidade, combustivel: query.combustivel }
+    let receipts: Receipt[]
     suggest([])
     save([])
     remember(
@@ -166,27 +189,49 @@ export default function Online() {
     if (race) {
       const r = await api<{ pedidos: Receipt[] }>(url(selected) + '/disputa', {
         ...data,
-        litros: [liters, liters, liters],
+        litros: Array(buyers).fill(liters),
       })
-      save(r.pedidos)
+      receipts = r.pedidos
     } else {
       const r = await api<Receipt>(url(selected) + '/reservas', {
         ...data,
         pedido_id: id,
         litros: liters,
       })
-      save([r])
-      suggest(r.alternativas ?? [])
-      if (r.status === 'saldo_insuficiente' && !r.alternativas?.length)
-        notify(
-          'Nenhum outro posto comporta o pedido. Reduza os litros ou consulte outra cidade.',
-        )
+      receipts = [r]
     }
-    remember('')
+    save(receipts)
+    const pending = receipts.filter((r) => r.status === 'sem_confirmacao')
+    remember(
+      pending.length
+        ? 'Há pedidos sem confirmação. Confira os IDs em Pedidos antes de repetir.'
+        : '',
+    )
     select('')
     compare([])
     set(undefined)
-    set(await api<Result>(path, query))
+    const updated = await api<Result>(path, query)
+    set(updated)
+    const station = updated.resultados.find((r) => r.posto === selected)
+    const ended = station && !station.promocao_ativa
+    const message = ended
+      ? `${chosen.nome} · Promoção concluída. O preço voltou de ${money(cents(chosen.preco))}/L para ${money(cents(station.preco_normal))}/L.`
+      : ''
+    if (receipts.some((r) => r.status === 'saldo_insuficiente')) {
+      const other = updated.resultados.filter(
+        (r) =>
+          r.posto !== selected &&
+          reservable(r) &&
+          r.litros_disponiveis >= liters,
+      )
+      suggest(other)
+      notify(
+        message +
+          (other.length
+            ? ' Há outra promoção com saldo para o pedido recusado.'
+            : ' Nenhuma outra promoção disponível para essa quantidade.'),
+      )
+    } else if (ended) notify(message)
   }
   async function history() {
     const data = await Promise.allSettled(
@@ -262,6 +307,7 @@ export default function Online() {
             <label>
               Cidade
               <select
+                disabled={busy}
                 value={draft.cidade}
                 onChange={(e) => edit({ ...draft, cidade: e.target.value })}
               >
@@ -273,6 +319,7 @@ export default function Online() {
             <label>
               Combustível
               <select
+                disabled={busy}
                 value={draft.combustivel}
                 onChange={(e) =>
                   edit({ ...draft, combustivel: e.target.value })
@@ -288,6 +335,7 @@ export default function Online() {
             <label>
               Estratégia
               <select
+                disabled={busy}
                 value={draft.estrategia}
                 onChange={(e) => edit({ ...draft, estrategia: e.target.value })}
               >
@@ -302,11 +350,14 @@ export default function Online() {
           </form>
         )}
         <div aria-live="polite">
-          {busy && <p>Processando…</p>}
+          {loading && <p>Processando…</p>}
           {error && (
             <div className="warning">
               {error} {uncertain}
             </div>
+          )}
+          {!error && !busy && uncertain && (
+            <p className="warning">{uncertain}</p>
           )}
           {notice && <p className="tip">{notice}</p>}
         </div>
@@ -320,6 +371,38 @@ export default function Online() {
         ) : (
           <div className="layout">
             <section>
+              {tab === 1 && (
+                <LoadTest
+                  busy={busy}
+                  label={[
+                    draft.cidade,
+                    fuels[codes.indexOf(draft.combustivel)],
+                    draft.estrategia,
+                  ].join(' · ')}
+                  onBusy={(active) => {
+                    setTesting(active)
+                    if (active) {
+                      compare([])
+                      warn('')
+                      notify('')
+                    }
+                  }}
+                  probe={async (signal) => {
+                    const data = await api<Result>(path, draft, 'POST', signal)
+                    const posts = [...data.resultados, ...data.indisponiveis]
+                    const calls = posts.flatMap((p) => p.tentativas)
+                    return {
+                      data,
+                      offers: data.resultados.length,
+                      timeouts: calls.filter((t) => t.status === 'timeout')
+                        .length,
+                      retries: calls.filter((t) => t.evento === 'retry').length,
+                      blocked: posts.filter((p) => !p.tentativas.length).length,
+                    }
+                  }}
+                  onResult={set}
+                />
+              )}
               {tab === 1 && (
                 <article>
                   <h2>Controle dos postos</h2>
@@ -336,6 +419,7 @@ export default function Online() {
                       <label>
                         Atraso · {c.latencia_ms} ms
                         <input
+                          disabled={busy}
                           type="range"
                           max={2000}
                           value={c.latencia_ms}
@@ -353,6 +437,7 @@ export default function Online() {
                       <label>
                         Desligar
                         <input
+                          disabled={busy}
                           type="checkbox"
                           checked={c.indisponivel}
                           onChange={(e) =>
@@ -374,6 +459,7 @@ export default function Online() {
                         <label>
                           Retorno
                           <select
+                            disabled={busy}
                             value={c.duracao_s}
                             onChange={(e) =>
                               change(
@@ -429,7 +515,7 @@ export default function Online() {
                   {times.map((t) => (
                     <div className="timing" key={t.consulta.estrategia}>
                       {t.consulta.estrategia} · {t.tempo_ms} ms ·{' '}
-                      {t.resultados.length}/4 ofertas ·{' '}
+                      {t.resultados.length}/4 postos ·{' '}
                       {
                         t.indisponiveis.filter((p) => !p.tentativas.length)
                           .length
@@ -456,7 +542,10 @@ export default function Online() {
                   </div>
                   <p>
                     Última consulta {query.estrategia} · {list.length} de 4
-                    ofertas
+                    postos ·{' '}
+                    {promotions.length === 1
+                      ? '1 promoção ativa'
+                      : promotions.length + ' promoções ativas'}
                   </p>
                   {!!result.indisponiveis.length && (
                     <div className="warning">
@@ -480,13 +569,39 @@ export default function Online() {
               )}
               {tab === 0 && (
                 <>
-                  {orders.map(receipt)}
+                  {orders.length > 3 ? (
+                    <article className="batch-orders">
+                      <h3>Disputa de {orders.length} pedidos</h3>
+                      <p>
+                        {orders.filter((r) => r.status === 'reservado').length}{' '}
+                        aprovados ·{' '}
+                        {
+                          orders.filter(
+                            (r) => r.status === 'saldo_insuficiente',
+                          ).length
+                        }{' '}
+                        sem saldo ·{' '}
+                        {
+                          orders.filter((r) => r.status === 'sem_confirmacao')
+                            .length
+                        }{' '}
+                        sem confirmação
+                      </p>
+                      <details>
+                        <summary>Ver pedidos por ordem de chegada</summary>
+                        {orders.map(receipt)}
+                      </details>
+                    </article>
+                  ) : (
+                    orders.map(receipt)
+                  )}
                   {alternatives.map((p) => (
                     <button
+                      className="alternative"
                       key={p.posto}
                       disabled={
                         busy ||
-                        !list.some(
+                        !promotions.some(
                           (r) =>
                             r.posto === p.posto &&
                             r.litros_disponiveis >= liters,
@@ -497,11 +612,11 @@ export default function Online() {
                         suggest([])
                       }}
                     >
-                      Ver alternativa · {p.nome} · {money(p.preco * 100)}/L
+                      Ver alternativa · {p.nome} · {money(cents(p.preco))}/L
                     </button>
                   ))}
                   {chosen && (
-                    <article>
+                    <article className="order">
                       <h3>
                         Reservar em {chosen.nome} · {chosen.litros_disponiveis}{' '}
                         L disponíveis
@@ -509,6 +624,7 @@ export default function Online() {
                       <label>
                         Litros por pedido
                         <input
+                          disabled={busy}
                           type="number"
                           min={1}
                           max={10000}
@@ -516,68 +632,81 @@ export default function Online() {
                           onChange={(e) => qty(+e.target.value)}
                         />
                       </label>
-                      <p>
-                        A disputa envia três pedidos reais à simulação e consome
-                        o saldo dos aprovados.
-                      </p>
-                      {[false, true].map((race) => (
-                        <button
-                          key={String(race)}
-                          disabled={
-                            busy ||
-                            !Number.isInteger(liters) ||
-                            liters < 1 ||
-                            liters > 10000
-                          }
-                          onClick={() => run(() => buy(race))}
+                      <OrderPrice
+                        normal={cents(chosen.preco_normal)}
+                        current={cents(chosen.preco)}
+                        liters={liters}
+                      />
+                      <label>
+                        Participantes da disputa
+                        <select
+                          disabled={busy}
+                          value={buyers}
+                          onChange={(e) => setBuyers(+e.target.value)}
                         >
-                          {race
-                            ? 'Disputar com 3 pedidos'
-                            : 'Confirmar · ' +
-                              money(chosen.preco * 100 * liters)}
+                          {participants.map((n) => (
+                            <option key={n} value={n}>
+                              {n} usuários
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <p>
+                        A disputa envia {buyers} pedidos do mesmo volume. Só os
+                        aprovados consomem o lote promocional.
+                      </p>
+                      <div className="order-actions">
+                        {[false, true].map((race) => (
+                          <button
+                            key={String(race)}
+                            disabled={
+                              busy ||
+                              !Number.isInteger(liters) ||
+                              liters < 1 ||
+                              liters > 10000
+                            }
+                            onClick={() => run(() => buy(race))}
+                          >
+                            {race
+                              ? 'Disputar com ' + buyers + ' pedidos'
+                              : 'Confirmar · ' +
+                                money(cents(chosen.preco) * liters)}
+                          </button>
+                        ))}
+                        <button onClick={() => select('')} disabled={busy}>
+                          Cancelar
                         </button>
-                      ))}
+                      </div>
                     </article>
                   )}
                   {list.map((r) => (
-                    <article className="offer" key={r.posto}>
-                      <i className={'logo color' + names.indexOf(r.posto)}>
-                        {r.posto}
-                      </i>
-                      <div>
-                        <h3>{r.nome || 'Posto ' + r.posto}</h3>
-                        <p>
-                          {r.endereco} · Coleta{' '}
-                          {r.data_coleta ?? 'não informada'}
-                        </p>
-                        <div className="stock">
-                          <progress
-                            value={r.litros_disponiveis}
-                            max={r.capacidade_litros}
-                          />
-                          {r.litros_disponiveis} L disponíveis
-                        </div>
-                      </div>
-                      <div className="price">
-                        <strong>
-                          {money(r.preco * 100)}
-                          <sub>/L</sub>
-                        </strong>
-                      </div>
-                      <button
-                        disabled={busy || !r.litros_disponiveis}
-                        onClick={() => {
-                          select(r.posto)
-                          save([])
-                          suggest([])
-                          qty(Math.min(16, r.litros_disponiveis))
-                          window.scrollTo(0, 0)
-                        }}
-                      >
-                        {r.litros_disponiveis ? 'Reservar' : 'Esgotada'}
-                        <ArrowRight />
-                      </button>
-                    </article>
+                    <OfferCard
+                      key={r.posto}
+                      id={r.posto}
+                      name={r.nome || 'Posto ' + r.posto}
+                      details={[
+                        r.endereco,
+                        'Coleta ' +
+                          (r.data_coleta?.split('-').reverse().join('/') ??
+                            'não informada'),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      normal={cents(r.preco_normal ?? r.preco)}
+                      current={cents(r.preco)}
+                      stock={reservable(r) ? r.litros_disponiveis : 0}
+                      capacity={r.capacidade_litros}
+                      busy={busy}
+                      onReserve={() => {
+                        select(r.posto)
+                        save([])
+                        notify('')
+                        suggest([])
+                        qty(Math.min(16, r.litros_disponiveis))
+                        setBuyers(3)
+                        window.scrollTo(0, 0)
+                      }}
+                    />
                   ))}
                 </>
               )}
@@ -587,6 +716,7 @@ export default function Online() {
                 <h3>
                   <Activity /> Tempo por posto
                 </h3>
+                {tab === 1 && <p>Tempos da última consulta recebida.</p>}
                 {services.map((r) => (
                   <div className="timing" key={r.posto}>
                     <div className="spread">

@@ -20,8 +20,11 @@ export const stations = [
   'Posto Arara',
   'Posto Vitória',
 ]
-export const capacity = [100, 120, 80, 150]
-export const initialStock = [32, 86, 14, 110]
+export const capacity = [32, 86, 14, 110]
+export const discount = [30, 20, 0, 0]
+export const initialStock = capacity.map((liters, i) =>
+  discount[i] ? liters : 0,
+)
 export const defaults = [182, 326, 244, 398].map((delay) => ({
   delay,
   offline: false,
@@ -37,6 +40,7 @@ export const initialResults = defaults.map(({ delay }) => ({
   ms: delay,
   error: '',
   until: 0,
+  attempts: 1,
 }))
 export type Result = (typeof initialResults)[number]
 
@@ -49,7 +53,7 @@ export async function request(
   const name = stations[i]
   if (until > Date.now()) {
     log(name + ' · OPEN · chamada bloqueada')
-    return { ms: 0, error: 'Circuito aberto', until }
+    return { ms: 0, error: 'Circuito aberto', until, attempts: 0 }
   }
   const error = config.offline
     ? 'Indisponível'
@@ -59,6 +63,7 @@ export async function request(
   const duration = config.offline ? 120 : Math.min(limit, config.delay)
   const tries = until ? 1 : 2
   for (let n = 1; n <= tries; n++) {
+    if (n > 1) await wait(100)
     await wait(duration)
     log(
       name +
@@ -69,8 +74,56 @@ export async function request(
         ' ms · ' +
         (error || 'OK'),
     )
-    if (!error) return { ms: duration, error: '', until: 0 }
+    if (!error) return { ms: duration, error: '', until: 0, attempts: 1 }
   }
   log(name + ' · OPEN por 5 s')
-  return { ms: duration * tries, error, until: Date.now() + 5000 }
+  return {
+    ms: duration * tries + (tries - 1) * 100,
+    error,
+    until: Date.now() + 5000,
+    attempts: tries,
+  }
+}
+
+// Cada rodada offline compartilha um circuito e só uma sondagem por posto.
+export function previewBatch(
+  initial: Result[],
+  config: typeof defaults,
+  sequential: boolean,
+) {
+  const state = [...initial]
+  const probing = new Set<number>()
+  return async (signal: AbortSignal) => {
+    const results = [...state]
+    async function load(i: number) {
+      signal.throwIfAborted()
+      const until = state[i].until
+      if (probing.has(i)) {
+        results[i] = {
+          ms: 0,
+          attempts: 0,
+          error: 'Sondagem em andamento',
+          until,
+        }
+        return
+      }
+      if (until && until <= Date.now()) probing.add(i)
+      const result = await request(i, config[i], until, () => {})
+      probing.delete(i)
+      results[i] = result
+      state[i] = result
+    }
+    if (sequential) for (let i = 0; i < config.length; i++) await load(i)
+    else await Promise.all(config.map((_, i) => load(i)))
+    return {
+      data: [...state],
+      offers: results.filter((r) => !r.error).length,
+      timeouts: results.reduce(
+        (sum, r) => sum + (r.error === 'Timeout' ? r.attempts : 0),
+        0,
+      ),
+      retries: results.filter((r) => r.attempts > 1).length,
+      blocked: results.filter((r) => !r.attempts).length,
+    }
+  }
 }
