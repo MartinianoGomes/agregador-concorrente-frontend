@@ -43,8 +43,28 @@ const addresses = [
 ]
 const modes = ['Concorrente', 'Sequencial']
 
+type RespostaPosto = {
+  posto: string
+  preco: number | null
+  status: string
+  mensagem: string | null
+}
+
+type RespostaApi = {
+  resultados: RespostaPosto[]
+  indisponiveis: RespostaPosto[]
+  menor_preco: { posto: string; preco: number } | null
+  tempo_ms: number
+}
+
+
 export default function App() {
   const [page, go] = useState(0)
+  const [dadosApi, setDadosApi] = useState<RespostaApi | null>(null)
+  const [erroApi, setErroApi] = useState('')
+  const [consultandoApi, setConsultandoApi] = useState(false)
+  const [consultaReal, setConsultaReal] = useState(false)
+
   const [draft, edit] = useState([0, 0, 0])
   const [query, apply] = useState(draft)
   const [city, fuel, mode] = query
@@ -73,6 +93,48 @@ export default function App() {
     const timer = setInterval(() => tick(Date.now()), 500)
     return () => clearInterval(timer)
   }, [])
+
+
+  async function consultarApi() {
+    setConsultandoApi(true)
+    setConsultaReal(true)
+    setErroApi('')
+    setDadosApi(null)
+    apply(draft)
+
+    try {
+      const resposta = await fetch(
+        'http://127.0.0.1:8000/api/consultas/combinar',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cidade: cities[draft[0]],
+            combustivel: [
+              'gasolina_comum',
+              'gasolina_aditivada',
+              'etanol',
+              'diesel_s10',
+            ][draft[1]],
+            estrategia: draft[2] ? 'sequencial' : 'concorrente',
+          }),
+        },
+      )
+
+      if (!resposta.ok) {
+        throw new Error('A API retornou HTTP ' + resposta.status)
+      }
+
+      const dados = (await resposta.json()) as RespostaApi
+      setDadosApi(dados)
+    } catch (erro) {
+      setErroApi(
+        erro instanceof Error ? erro.message : 'Erro na consulta',
+      )
+    } finally {
+      setConsultandoApi(false)
+    }
+  }
 
   async function run() {
     setPending(all)
@@ -175,7 +237,7 @@ export default function App() {
             })}
           </nav>
           <em>
-            <FlaskConical /> Dados simulados
+            <FlaskConical /> Preços históricos ANP | Compras simuladas
           </em>
         </div>
       </header>
@@ -203,7 +265,8 @@ export default function App() {
             className="filters"
             onSubmit={(e) => {
               e.preventDefault()
-              void run()
+              if (page === 0) void consultarApi()
+              else void run()
             }}
           >
             {[cities, fuels, modes].map((items, i) => {
@@ -234,7 +297,63 @@ export default function App() {
             </button>
           </form>
         )}
-        {page === 0 && (
+        {page === 0 && consultaReal && (
+          <section aria-live="polite">
+            <article>
+              <h2>Consulta real aos serviços</h2>
+              <p>
+                {cities[city]} · {fuels[fuel]} · {modes[mode]}
+              </p>
+              {consultandoApi && <p>Consultando os quatro serviços...</p>}
+              {erroApi && (
+                <div className="warning">
+                  Não foi possível consultar a API: {erroApi}
+                </div>
+              )}
+              {dadosApi && (
+                <>
+                  <p>
+                    Tempo total: <strong>{dadosApi.tempo_ms} ms</strong>
+                    {' · '}
+                    {dadosApi.resultados.length} de 4 serviços
+                    retornaram preços.
+                  </p>
+                  <p>Preços históricos da ANP, não valores em tempo real.</p>
+                  {dadosApi.resultados.map((item, i) => (
+                    <article className="offer" key={item.posto}>
+                      <div>
+                        <h3>
+                          {i + 1}º · Serviço {item.posto}
+                        </h3>
+                        <p>Menor preço encontrado nesta base</p>
+                      </div>
+                      <div className="price">
+                        <strong>
+                          {item.preco?.toLocaleString('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          })}
+                          <sub>/L</sub>
+                        </strong>
+                      </div>
+                    </article>
+                  ))}
+                  {dadosApi.indisponiveis.length > 0 && (
+                    <div className="warning">
+                      Resultados parciais. Serviços sem preço:
+                      {' '}
+                      {dadosApi.indisponiveis.map(
+                        (item) =>
+                          item.posto + ' (' + item.status + ')',
+                      ).join(', ')}
+                    </div>
+                  )}
+                </>
+              )}
+            </article>
+          </section>
+        )}
+        {page === 0 && !consultaReal && (
           <div className="layout">
             <section aria-live="polite">
               <div className="spread heading">
